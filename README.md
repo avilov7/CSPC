@@ -136,3 +136,212 @@ With n = 303 the tests are sensitive, so even small departures reject; the Q-Q p
 
 ### Bonus — entropy of a categorical column
 H = −Σ p log₂ p. `target`: p = (0.541, 0.459), H = 0.995 bits (max 1 bit) → almost perfectly balanced, as hard to guess as a coin flip. `sex`: p = (0.68, 0.32), H = 0.905 bits → somewhat lopsided, guessing "male" is right 68% of the time.nces on which evidence you trusted and why)
+# PW4 — Machine Learning: supervised and unsupervised
+
+Reproduce everything with one command: `snakemake --cores 1`
+
+Files: `fetch_concrete.py`, `sessionA.py`, `sessionB.py`, `Snakefile`, `data/`, `results/`.
+
+---
+
+# Session A — Concrete strength (supervised learning)
+
+**Data.** Yeh, I-C. (1998), *Modeling of strength of high-performance concrete using artificial neural networks*,
+Cement and Concrete Research 28(12). UCI Machine Learning Repository, "Concrete Compressive Strength" (id 165).
+1030 laboratory tests, 8 inputs, 1 target, no missing values.
+
+## A1. Variables and units
+
+| name in code | meaning | unit |
+|---|---|---|
+| cement | cement | kg/m³ |
+| slag | blast furnace slag | kg/m³ |
+| ash | fly ash | kg/m³ |
+| water | water | kg/m³ |
+| superplastic | superplasticizer | kg/m³ |
+| coarse_agg | coarse aggregate | kg/m³ |
+| fine_agg | fine aggregate | kg/m³ |
+| age | age of the sample | day (1–365) |
+| strength (target) | compressive strength | MPa |
+
+The column order of my new names matches the order of `concrete.variables`.
+
+## A2. Cleaning decisions
+
+- 25 duplicate rows and 0 missing values. After `drop_duplicates()` there are **1005** rows (from 1030).
+- **Why a repeated row is a problem:** if the same row lands in both the training and the test part, the model is scored on an example it has already seen. The test score is then too optimistic, because the test set is no longer new, unseen data. Removing duplicates before the split prevents this.
+- **Scales:** `coarse_agg` (mean ≈ 974), `fine_agg` (≈ 773), `cement` (≈ 279) and `water` (≈ 182) have large numerical values, while `superplastic` (0–32, SD ≈ 6) is small. `age` is strongly skewed (median 28 days, maximum 365). Scaling is therefore needed for KNN (distances), for polynomial features (e.g. `coarse_agg³` ≈ 10⁹), and for comparing coefficients.
+- **Plots** (`results/A2_strength_vs_cement_age.png`): strength increases with cement on average, but the scatter is very large (at about 300 kg/m³ it ranges from ≈ 8 to ≈ 80 MPa), so cement alone does not determine strength. With age, strength rises quickly during the first ≈ 28 days and then flattens; the relationship is curved, not linear.
+
+## A3. Split
+
+80/20, `random_state=42`: **804** training rows, **201** test rows. Every model and scaler is fitted on the training part only.
+
+## A4. Linear regression
+
+Fitted equation (coefficients in MPa per kg/m³, `age` in MPa per day):
+
+```
+strength [MPa] = -23.39 + 0.1167·cement + 0.0981·slag + 0.0846·ash - 0.1314·water
+                 + 0.3315·superplastic + 0.0155·coarse_agg + 0.0206·fine_agg + 0.1106·age
+```
+
+| train RMSE | test RMSE | test MAE | train R² | train adj. R² | test R² |
+|---|---|---|---|---|---|
+| 10.00 | 11.19 | 8.90 | 0.610 | 0.606 | 0.580 |
+
+Train and test errors are close, so there is no overfitting, but R² ≈ 0.6 means the model explains only about 60 % of the variation: it **underfits** (the test RMSE of 11 MPa is large compared with the SD of strength, 16.3 MPa). The signs are physically sensible (more water lowers strength, more cement raises it).
+
+**Residuals vs age** (`results/A4_residuals_vs_age.png`, logarithmic axis): the residuals (true − predicted) are not a random cloud around zero. They are negative for young concrete (1–7 days, down to about −27 MPa), mostly positive for 56–100 days (up to about +24 MPa) and negative again at 180–365 days. The linear model therefore over-predicts the strength of young and very old concrete and under-predicts that of middle-aged concrete. A systematic pattern in the residuals means the model is missing structure: the true dependence on age is curved (fast rise, then flattening), which a straight line cannot represent, so the error is not pure noise. This is also why a polynomial model does much better (A5).
+
+## A5. Polynomial regression
+
+| degree | p | train RMSE | test RMSE | train R² | train adj. R² | test R² |
+|---|---|---|---|---|---|---|
+| 1 | 8 | 10.00 | 11.19 | 0.610 | 0.606 | 0.580 |
+| 2 | 44 | 6.99 | 8.31 | 0.809 | 0.798 | 0.769 |
+| 3 | 164 | 4.40 | 5.95 | 0.925 | 0.905 | 0.881 |
+| 4 | 494 | 2.33 | 39.41 | 0.979 | 0.945 | −4.206 |
+
+- **Chosen degree: 3**, which has the lowest test RMSE (5.95 MPa) and the highest test R² (0.881). The choice is made on test error, because training error always rewards the most complex model.
+- **Degree 4:** it has p = 494 features for only 804 training rows, so the model has almost as many parameters as examples and memorises the training noise. Train RMSE drops to 2.33 but test RMSE explodes to 39.4 and test R² is −4.2, worse than always predicting the mean (overfitting, high variance).
+- **Adjusted R² does not protect against this:** at degree 4 it is still 0.945, higher than at degree 3. It only penalises the number of features mildly and it is computed on the training data. Only held-out data reveals overfitting.
+
+## A6. Classification (strength ≥ 40 MPa)
+
+Class 1 ("reaches 40 MPa") is 35.8 % of the rows; `stratify` keeps this proportion in both parts. `strength` is never used as an input.
+
+### KNN (scaler + `KNeighborsClassifier`)
+
+| K | 1 | 3 | 5 | 7 | 15 | 25 | 51 | 101 |
+|---|---|---|---|---|---|---|---|---|
+| train acc | 0.998 | 0.934 | 0.907 | 0.893 | 0.848 | 0.841 | 0.805 | 0.757 |
+| test acc | 0.831 | 0.801 | 0.816 | **0.836** | 0.826 | 0.806 | 0.781 | 0.736 |
+
+At K = 1 each point is its own neighbour, so training accuracy is almost perfect (memorising) while test accuracy is lower. For large K the vote becomes too smooth (underfitting). **Chosen K = 7**: highest test accuracy and a much smaller train–test gap than K = 1.
+
+**With and without scaler (K = 7):** 0.836 with the scaler, 0.821 without. On five different splits:
+
+| random_state | 0 | 1 | 2 | 3 | 4 | mean | std |
+|---|---|---|---|---|---|---|---|
+| scaled | 0.801 | 0.851 | 0.821 | 0.836 | 0.806 | 0.823 | 0.021 |
+| unscaled | 0.801 | 0.831 | 0.831 | 0.836 | 0.791 | 0.818 | 0.020 |
+
+The difference between scaled and unscaled (0.005 on average) is much smaller than the spread between splits (≈ 0.02), so it is **not meaningful**. The same holds for K = 7 versus K = 15 (about 1 point). Here the unscaled distance is dominated by `cement`, `age` and the aggregates, and cement and age are in fact the most informative inputs, which is why not scaling hurts little. I still keep the scaler, because KNN compares raw distances and in general a variable measured in large numbers would dominate.
+
+### Decision tree (`criterion="entropy"`)
+
+| max_depth | 1 | 2 | 3 | 4 | 5 | 6 | 8 | None |
+|---|---|---|---|---|---|---|---|---|
+| leaves | 2 | 4 | 8 | 16 | 26 | 38 | 61 | 80 |
+| train acc | 0.755 | 0.755 | 0.840 | 0.869 | 0.889 | 0.930 | 0.973 | 0.998 |
+| test acc | 0.701 | 0.701 | 0.796 | 0.826 | 0.846 | 0.841 | 0.856 | 0.881 |
+| gap | 0.053 | 0.053 | 0.044 | 0.044 | 0.044 | 0.090 | 0.117 | 0.117 |
+
+The gap between train and test accuracy grows with depth (0.044 up to depth 5, then 0.09 and 0.117): the tree starts to memorise. On this split the test accuracy of the unlimited tree is still the highest (0.881), so the choice is a trade-off. **Chosen depth = 5**: the gap is still at its smallest, and 26 leaves can still be read, while an 80-leaf tree cannot. I gain readability and robustness and lose about 3.5 points of test accuracy compared with the unlimited tree.
+
+Top two levels of the tree:
+
+```
+|--- age <= 42.00
+|   |--- cement <= 257.70
+|   |   |--- water <= 156.20
+|   |   |--- water >  156.20
+|   |--- cement >  257.70
+|   |   |--- superplastic <= 0.95
+|   |   |--- superplastic >  0.95
+|--- age >  42.00
+|   |--- superplastic <= 6.45
+|   |   |--- fine_agg <= 749.55
+|   |   |--- fine_agg >  749.55
+|   |--- superplastic >  6.45
+|   |   |--- cement <= 203.35
+|   |   |--- cement >  203.35
+```
+
+**Root question: "is age ≤ 42 days?"** This makes physical sense: concrete gains strength by hydration over the first weeks (see A2). Young concrete with little cement or a lot of water is weak (water/cement ratio), and superplasticizer lets one reduce water, which raises strength.
+
+## A7. Metrics (test set, positive = reaches 40 MPa; 72 positives, 129 negatives)
+
+| model | TP | FP | FN | TN | accuracy | precision | recall | F1 |
+|---|---|---|---|---|---|---|---|---|
+| KNN K=7 (t = 0.5) | 54 | 15 | 18 | 114 | 0.836 | 0.783 | 0.750 | 0.766 |
+| Tree depth=5 | 58 | 17 | 14 | 112 | 0.846 | 0.773 | 0.806 | 0.789 |
+| KNN K=7 (t = 0.9) | 18 | 1 | 54 | 128 | 0.726 | 0.947 | 0.250 | 0.396 |
+
+The two models differ by only 2–4 test rows, which is within the spread found above, so neither is clearly better.
+
+**Dangerous mistake:** the false positive (FP): weak concrete declared as reaching 40 MPa and used in a structure. It is controlled by **precision** = TP / (TP + FP). A false negative only rejects good concrete, which costs money.
+
+Thresholds for KNN K = 7:
+
+| threshold | TP | FP | FN | TN | accuracy | precision | recall | F1 |
+|---|---|---|---|---|---|---|---|---|
+| 0.3 | 61 | 23 | 11 | 106 | 0.831 | 0.726 | 0.847 | 0.782 |
+| 0.5 | 54 | 15 | 18 | 114 | 0.836 | 0.783 | 0.750 | 0.766 |
+| 0.7 | 39 | 11 | 33 | 118 | 0.781 | 0.780 | 0.542 | 0.639 |
+| 0.9 | 18 | 1 | 54 | 128 | 0.726 | 0.947 | 0.250 | 0.396 |
+
+With K = 7 the probabilities are multiples of 1/7, so 0.7 means "at least 5 of 7 neighbours" and 0.9 means "all 7". Raising the threshold raises precision and lowers recall. **Chosen threshold: 0.9** because a false positive is the dangerous error: only 1 weak mix is declared strong (precision 0.947). The price is a recall of 0.25: 54 of the 72 good mixes are rejected (F1 falls to 0.396). A threshold of 0.7 would cost recall without improving precision.
+
+## A8. Which ingredients matter?
+
+| feature | raw coef | standardised coef (MPa/SD) | tree importance | permutation KNN | permutation tree |
+|---|---|---|---|---|---|
+| cement | 0.1167 | 12.12 | 0.2525 | 0.1646 | 0.1698 |
+| slag | 0.0981 | 8.44 | 0.0363 | 0.0552 | 0.0085 |
+| ash | 0.0846 | 5.44 | 0.0374 | 0.0159 | 0.0000 |
+| water | −0.1314 | −2.83 | 0.0952 | 0.0680 | 0.0119 |
+| superplastic | 0.3315 | 1.97 | 0.1645 | 0.0663 | 0.1881 |
+| coarse_agg | 0.0155 | 1.20 | 0.0109 | 0.0384 | 0.0017 |
+| fine_agg | 0.0206 | 1.67 | 0.0905 | 0.0808 | 0.0720 |
+| age | 0.1106 | 6.89 | 0.3126 | 0.1757 | 0.1648 |
+
+Figure: `results/A8_importance.png` (standardised coefficients, tree importance, KNN permutation importance).
+
+- **Raw versus standardised coefficients.** The raw coefficients are in different units (MPa per kg/m³ versus MPa per day), so their sizes cannot be compared: `superplastic` has the largest raw coefficient (0.33) but a small effect over its real range (SD ≈ 6 kg/m³), while `cement` and `slag`, whose SD is about 100 kg/m³, have small raw coefficients but large effects. After standardisation the ranking is cement, slag, age, ash, water, superplastic, fine_agg, coarse_agg.
+- **Agreement.** `cement` and `age` are in the top three for all methods (the tree and KNN permutation put `age` first, then `cement`). The methods disagree on the others: `superplastic` matters a lot for the tree but little for the linear model and KNN, and `slag` is large only in the linear model. (The coefficients come from the regression on strength, the others from the classification of ≥ 40 MPa.)
+- **Engineers' rule** (strength is controlled mainly by the water/cement ratio and by age): partly consistent. Age and cement are at the top; water is only in the middle, because the effect depends on the ratio, which a single variable does not capture.
+- **Does high importance mean that changing the ingredient changes the strength?** No. Importance describes how the model uses a variable on observational data, which is a correlation. As in PW3, ingredients are correlated (for example superplasticizer is used together with less water, and slag and cement replace each other), so a confounder can create importance without a causal effect. Only a controlled experiment, changing one ingredient while holding the others fixed, shows causation.
+
+(The optional bonus with `log(age)` and water/binder was not done.)
+
+---
+
+## Session B: Wine PCA and K-Means
+
+### B1. Data
+I loaded the wine data with `sklearn.datasets.load_wine`. It has 178 samples, 13 chemical measurements and 3 grape cultivars (class sizes 59 / 71 / 48). I kept the cultivar labels aside and did not give them to PCA or K-Means. I used them only at the end (B6) to check the clusters.
+
+### B2. PCA on raw data
+On the raw features, PC1 explains 99.81% of the variance and the loading of proline on PC1 is 0.9998. So PC1 is basically just the proline column. This happens because proline is measured in hundreds or thousands, while most other features are between 0 and 10. PCA looks for directions of largest variance, so the feature with the biggest numbers wins and the other 12 features are almost ignored. This PCA is not showing chemistry, it is showing units.
+
+### B3. PCA on scaled data
+After `StandardScaler`, every feature has mean 0 and variance 1, so no feature dominates. The variance is now spread over several components: 8 components are needed to reach 90%, and PC1 + PC2 together keep 55.4%. In the PC1–PC2 scatter plot, coloured by cultivar, I can see three groups arranged in a U/V shape, mostly separated from each other. This shows that the cultivars differ in a combination of many features, not in one. Because only 55.4% is kept, a 2D plot is a useful picture but loses almost half of the information.
+
+### B4. K-Means and choice of k
+For k = 3 with `n_init=1`, different random seeds gave inertias between 1277.9 and 1282.5. This means a single start can end in slightly different local minimum, so I use `n_init=10` and keep the best run. For the elbow plot, inertia for k = 1, 2, 3, 4 was 2314, 1659, 1278, 1181. The big drops are up to k = 3, after that the curve becomes flatter, so I chose k = 3. The elbow is not very sharp, so I also used the fact that the data has 3 cultivars as a sanity check, but the elbow alone is only a hint.
+
+### B5. Cluster centres
+I converted the centres back to the original units with `scaler.inverse_transform`, because centres in standardised units are hard to read. The cluster sizes are 65 / 51 / 62, which is close to the true class sizes (59 / 71 / 48).
+
+### B6. Agreement with the real cultivars
+I compared clusters and cultivars with a cross-tabulation and computed agreement (best matching of clusters to labels):
+
+| Version | Agreement |
+|---|---|
+| K-Means on scaled data | 0.966 |
+| K-Means on raw data | 0.702 |
+| K-Means on first 2 PCs (scaled) | 0.966 |
+
+Scaling matters a lot: K-Means uses Euclidean distance, so on raw data proline dominates the distance, exactly like in PCA, and agreement falls from 0.966 to 0.702. Using only the first 2 PCs gives the same 0.966, so these two components keep what is needed to separate the groups, even though they keep only 55.4% of the variance. Agreement is not accuracy of a trained model, because K-Means never saw the labels.
+
+**Bonus.** A supervised KNN gave 0.933 test accuracy with all 13 features and also 0.933 with only 2 PCs. So the 2D representation loses nothing useful here. K-Means without labels (0.966 agreement) is on a different quantity, so I do not say it "beats" KNN, the numbers are not directly comparable.
+
+### B7. Snakemake
+1. `snakemake -n` after deleting `data/` and `results/` showed 4 jobs (`fetch`, `session_a`, `session_b`, `all`), all with reason "Missing output files".
+2. `snakemake --cores 1` ran all 4 jobs and finished 4 of 4 (100%).
+3. Running it again printed "Nothing to be done (all requested files are present and up to date)", because every output is newer than its inputs.
+4. After changing `K_CHOSEN` from 7 to 15 in `sessionA.py`, only 2 jobs ran: `session_a` (reason: *Updated input files: sessionA.py*) and `all` (its input `results/A_metrics.csv` changed). `session_b` did not rerun because `sessionB.py` and its output did not change. `fetch` did not rerun because it has no inputs and `data/concrete.csv` already exists, so there was no reason to download again. Then I set K back to 7 and reran, so the results match this README.
+
+Snakemake decides what to rerun by comparing file timestamps of outputs and inputs, so it redoes only what is affected by a change. This is what makes the pipeline reproducible and saves time.

@@ -1,77 +1,103 @@
-# CSPC PW1 Lab A
+# CSPC - Computer Science for Physics and Chemistry
 
-## Results
-- **Unit Tests:** All 3 tests passed (`pytest -v`).
-- **Performance Comparison (N0 = 200,000):** 
-  - Pure-Python loop time: [2.0147 ] s
-  - NumPy time: [ 0.0002 ] s
-  - Speed-up factor: NumPy is [12245.24]x faster.
+My coursework repository. Each practical is under `PW<n>/Lab <X>/`.
 
-## Conclusion
-NumPy vectorization significantly speeds up radioactive decay simulation compared to standard Python loops.
+Contents: PW1 Lab A, PW1 Lab B, PW2 Lab A, PW2 Lab B, PW3, PW4 (Sessions A and B).
 
+## Setup
 
+Create the environment and install the extra packages used by the later practicals:
 
+```bash
+conda env create -f "PW1/Lab A/environment.yml"
+conda activate cspc
+conda install -c conda-forge matplotlib scipy pandas scikit-learn snakemake
+pip install ucimlrepo   # only needed to re-download the concrete data in PW4
+```
 
-## PW1 --- Lab B
+---
 
-- **Data Observation**: The observed data shows an exponential decay pattern over time.
-- **Comparison**: The observed data points closely match the analytical decay law curve (N_0 * exp(-lambda * t)).
-- **Snakemake Pipeline**: The Snakemake pipeline automates running `plot.py` to recreate `figure.png` whenever the source data or script changes.
+## PW1 --- Lab A: Reproducible Foundations
 
+**What I built:**
+- The CSPC repository on GitHub with the course structure (`PW1/Lab A/`), a conda environment `cspc` (`environment.yml`) and a root `.gitignore`.
+- Tests for the provided radioactive-decay simulation (all 3 pass with `pytest -v`: initial population, `ValueError` for a negative rate, and the average over many seeds is close to N0 exp(-lambda t)), and `speed.py`, which times the pure-Python loop against the NumPy version.
 
+**Speed comparison (loop vs NumPy, N0 = 200,000):**
+- loop: 2.0147 s
+- numpy: 0.0002 s (rounded)
+- speed-up: about 12245 x faster (computed from the unrounded times)
 
+**Tests:** all passing (yes).
 
+**Conclusion:**
+- Version control, a reproducible environment and automated tests work together: anyone can clone the repository, build `cspc` and run `pytest -v`.
+- NumPy is about four orders of magnitude faster, because it replaces a Python loop over every atom by one vectorised binomial draw per time step.
 
+---
 
+## PW1 --- Lab B: Data, Plotting, and Automation
 
-pw 2 lab a
-# CSPC PW2 — Lab A: Motion Analysis via Numerical Methods
+- **Data observation:** the observed counts show an exponential decay over time.
+- **Comparison:** the observed points follow the analytical curve N(t) = N0 exp(-0.3 t) closely (N0 = first observed count). The points scatter a little more around the curve at late times, when only few atoms are left, which is what random counting noise looks like.
+- **Snakemake pipeline:** one rule rebuilds `figure.png` from `decay_observed.csv` by running `plot.py`, and reruns only when the data or the script changes (a second run does nothing).
 
-## Experimental Results
-- **Mean Acceleration:** -8.58 m/s²
-- **Acceleration Standard Deviation (Noise):** 28.72 m/s²
-- **Max Difference (Original vs Recovered Position):** 0.7846 m
+![observed vs analytical decay](PW1/Lab%20B/figure.png)
 
-## Physical Interpretation & Findings
-1. **Numerical Differentiation Amplifies Noise:**
-   Taking numerical derivatives relies on subtracting nearby position values and dividing by a small time step ($\Delta t$). This process severely amplifies measurement errors at each step, resulting in a highly noisy acceleration signal ($a.std \approx 28.72\text{ m/s}^2$).
+---
 
-2. **Numerical Integration Suppresses Noise:**
-   Integrating acceleration back to velocity and position acts as a smoothing operator (summation). Despite the extreme noise in acceleration, double integration recovers the original position trajectory within a maximum deviation of less than $0.78\text{ m}$.
+## PW2 --- Lab A: Motion Analysis via Numerical Methods
 
-## Visualization
-Generated motion curves saved in `motion.png`.
+**Results**
+- Mean acceleration: -8.58 m/s^2 (free fall should give about -9.81 m/s^2). The mean is very sensitive to the end points: `np.gradient` uses one-sided differences there and these points are the noisiest. Without 5 points at each end the mean is -10.03 m/s^2, and the slope of a straight-line fit to v(t) is -9.68 m/s^2, both close to -9.81 m/s^2, so the object is in free fall as expected (80 points, dt = 0.1 s).
+- Acceleration standard deviation (noise): 28.72 m/s^2
+- Largest difference between original and recovered position: 0.7846 m
+
+**Why the acceleration is so noisy.** A numerical derivative subtracts nearby position values and divides by a small time step, so the measurement error of each point is amplified. Two derivatives in a row amplify it twice, which gives the very noisy acceleration (std about 28.72 m/s^2) even though the position looks smooth.
+
+**What integrating back showed.** Integration is a sum, so random errors partly cancel: after integrating the noisy acceleration twice, the recovered position stays within 0.78 m of the measured one.
+
+![free fall: position, velocity, acceleration](PW2/Lab%20A/motion.png)
+
+---
+
 ## PW2 --- Lab B: Optimization in Chemistry
 
-### Part 2: Three Routes to a Minimum
-* **Part 2A (Convex):** On $f(x) = (x - 3)^2 + 1$, Gradient descent, Newton's method, and SLSQP all converged smoothly to the global minimum at $x = 3.0$.
-* **Part 2B (Harder Landscape):** On $g(x) = x^4 - 3x^2 + x + 5$:
-  * **Starting at $x_0 = 0$:**
-    * Gradient descent ($x \approx -1.301$) and SLSQP ($x \approx -1.301$) found the local minimum.
-    * Newton's method converged to $x \approx 0.170$. Evaluating $g''(0.170) \approx -5.65 < 0$ proves Newton landed on a **local maximum**, illustrating that $g'(x) = 0$ alone does not guarantee a minimum.
-  * **Starting at $x_0 = 2$:**
-    * Gradient descent and Newton's method settled into the local minimum at $x \approx 1.131$ ($g'' \approx 9.35 > 0$).
-    * SLSQP traversed the barrier to find the overall global minimum at $x \approx -1.301$.
-* **Key Takeaway:** Optimization trajectories and outcomes depend heavily on algorithm selection, step size, and initial conditions ($x_0$).
-### Part 3: Chemistry 1 — Reaction Rate Fitting
-* **Model:** First-order reaction decay $C(t) = C_0 e^{-kt}$.
-* **Method:** Minimised total squared error using SLSQP with $x_0 = 0.5$ and bounds $[0, 5]$.
-* **Fitted Rate Constant ($k$):** $\approx 0.25$
-* **Result:** The fitted exponential decay curve matches the experimental data points cleanly (saved as `kinetics.png`).
+### Part 2: Three routes to a minimum
+* **2A (convex, f(x) = (x - 3)^2 + 1):** gradient descent, Newton's method and SLSQP all converge to the global minimum x = 3.0.
+* **2B (g(x) = x^4 - 3x^2 + x + 5):**
+  * Start x0 = 0: gradient descent (x = -1.301) and SLSQP (x = -1.301) find the global minimum. Newton's method converges to x = 0.170, where g''(0.170) = -5.65 < 0, so it landed on a **local maximum**: g'(x) = 0 alone does not guarantee a minimum.
+  * Start x0 = 2: gradient descent and Newton settle in the local minimum x = 1.131 (g'' = 9.35 > 0). SLSQP crosses the barrier and finds the global minimum x = -1.301.
+* Gradient descent used a fixed step (0.1 for 2A, 0.01 for 2B, 100 and 1000 iterations), so its result depends on the step size and the starting point.
+* **Lesson:** on a simple convex problem the methods agree; on a complicated landscape the algorithm and the starting point decide the result.
 
+### Part 3: Reaction rate fitting
+* Model: first-order decay C(t) = C0 exp(-k t), with C0 = first measured value.
+* Method: minimise the sum of squared errors with SLSQP, x0 = 0.5, bounds [0, 5].
+* Fitted rate constant: **k = 0.2618** (close to the expected 0.25). The fitted curve passes through the data (`PW2/Lab B/kinetics.png`); the points scatter around it because of measurement noise, and the last measurements even fall slightly below zero, which a concentration cannot do, so these are noise.
 
+![kinetics fit](PW2/Lab%20B/kinetics.png)
 
+### Part 4: Chemical equilibrium (H2 + I2 <-> 2 HI)
+* K = 16 (as set in my script), start 1 mol H2 and 1 mol I2. The equilibrium extent from Newton's method and from SLSQP (minimising the squared imbalance) is the same: **x = 0.6667**. This also agrees with the exact answer: (2x)/(1 - x) = sqrt(16) = 4 gives x = 2/3.
+* Equilibrium composition: H2 = I2 = **0.333 mol**, HI = **1.333 mol**.
+* Newton's method (root-finding) needs the derivative but converges in a few steps; SLSQP reaches the same answer by minimising the square of the imbalance, and it also accepts bounds. Both work here because the problem is simple.
 
+![equilibrium](PW2/Lab%20B/equilibrium.png)
 
+### Part 5 (bonus): Titration
+The slope of the pH curve (`np.gradient`) is largest at **50.00 mL** of added base, where pH = 7.00 and the slope is 4.00 pH per mL. The pH jumps from about 3 at 49 mL to about 11 at 51 mL, so the equivalence point is at 50 mL.
 
+![titration](PW2/Lab%20B/titration.png)
 
-# PW3 — Data, Distributions, Testing, and Causation
+---
+
+## PW3 --- Data, Distributions, Testing, and Causation
 
 Data: `heart.csv` (Cleveland heart disease, UCI Machine Learning Repository / Kaggle, 303 patients) and `chemicals_cancer.csv` (synthetic, 1000 patients, Moodle).
-Scripts: `pw3_session1.py` (tasks 1–3), `pw3_session2.py` (tasks 4–7 + bonus). Run with `python pw3_session1.py` / `python pw3_session2.py`.
+Scripts: `pw3_session1.py` (tasks 1–3), `pw3_session2.py` (tasks 4–7 + bonus). Run from inside `PW3/` with `python pw3_session1.py` / `python pw3_session2.py`.
 
-## Session 1 — Characterising the data
+### Session 1 — Characterising the data
 
 **Shape of each variable** (`distributions.png`)
 - `age`: roughly bell-shaped but slightly left-skewed (skew −0.21), with a flat/bimodal-looking top; mean 54.4, median 56.
@@ -79,7 +105,7 @@ Scripts: `pw3_session1.py` (tasks 1–3), `pw3_session2.py` (tasks 4–7 + bonus
 - `trestbps`: right-skewed (skew 0.70), a few high readings up to 200; mean ≈ median ≈ 130.
 - `thalach`: left-skewed (skew −0.53) with a tail of low heart rates; mean 149.6, median 153.
 
-![distributions](distributions.png)
+![distributions](PW3/distributions.png)
 
 **Normality verdicts** (Q-Q plots `qqplots.png` + Shapiro–Wilk and D'Agostino–Pearson tests; H0 = "data is normal")
 
@@ -90,13 +116,13 @@ Scripts: `pw3_session1.py` (tasks 1–3), `pw3_session2.py` (tasks 4–7 + bonus
 | trestbps | <0.0001 | <0.0001 | NOT normal | Upper tail bends above the line; right skew; visible stair-steps because values are rounded. |
 | thalach | 0.0001 | 0.0012 | NOT normal | Q-Q is S-shaped, low end falls below the line (left skew). |
 
-![qqplots](qqplots.png)
+![qqplots](PW3/qqplots.png)
 
 With n = 303 the tests are sensitive, so even small departures reject; the Q-Q plots show `age` is only mildly non-normal, while `chol` is clearly not normal. Conservative decision: treat all four as non-normal and use non-parametric methods.
 
-## Session 2 — Conclusions
+### Session 2 — Conclusions
 
-### 4. Do heart-disease patients reach a different maximum heart rate?
+#### 4. Do heart-disease patients reach a different maximum heart rate?
 - Groups: disease (target = 1, n = 139), healthy (target = 0, n = 164).
 - Normality inside each group: Shapiro p = 0.35 (disease), p = 0.0005 (healthy). `thalach` overall failed in Session 1, and the healthy group rejects normality, so I used the non-parametric **Mann–Whitney U** test (two-sided; H0: the two groups have the same distribution).
 - Result: U = 5806.5, **p = 1.9e-13** → reject H0. Medians: 142 (disease) vs 161 (healthy). (Cross-check, Welch t-test: t = −7.86, p = 9e-14 — same conclusion.)
@@ -105,19 +131,19 @@ With n = 303 the tests are sensitive, so even small departures reject; the Q-Q p
   - disease: 139.3 ± 1.9 (95% CI 135.4–143.1)
 - The error bars are far apart and do not overlap, which agrees with the test: patients with heart disease reach a lower max heart rate, about 19 bpm lower. The p-value says the gap is not chance; the 19 bpm is the effect size.
 
-![errorbars](thalach_means_errorbars.png)
+![errorbars](PW3/thalach_means_errorbars.png)
 
-### 5. age vs thalach (`age_vs_thalach.png`)
+#### 5. age vs thalach (`age_vs_thalach.png`)
 - Pearson r = −0.394 (p = 1e-12); Spearman ρ = −0.392 (p = 2e-12). Both agree, which matters because the variables are not normal.
-![age vs thalach](age_vs_thalach.png)
+![age vs thalach](PW3/age_vs_thalach.png)
 
 - Interpretation: moderate negative relationship — older patients tend to have lower maximum heart rates (about −1 bpm per year of age). It is a tendency, not a rule: age explains only ~15% of the variance (r² ≈ 0.16).
 
-### 6. Naive analysis (chemicals)
+#### 6. Naive analysis (chemicals)
 - benzene vs malignancy: r = 0.385; cadmium vs malignancy: r = 0.880 (both p ≈ 0).
 - Taken at face value, **cadmium** looks like the cause.
 
-### 7. Look again — controlling for `pollution_index`
+#### 7. Look again — controlling for `pollution_index`
 - `pollution_index` is almost the same variable as cadmium (r = 0.982) and is also strongly related to malignancy (r = 0.895), while it is unrelated to benzene (r = 0.054). So it is a candidate confounder for cadmium. `age` is not (|r| < 0.1 with everything).
 - Method: hold pollution fixed — split patients into narrow `pollution_index` bands and recompute each chemical's correlation with malignancy inside every band (`chemicals_within_bands.png`).
 
@@ -129,28 +155,31 @@ With n = 303 the tests are sensitive, so even small departures reject; the Q-Q p
 
   Narrower bands = fairer "like with like", and cadmium's correlation melts away toward zero, while benzene's stays at ≈ 0.75 in every band. (Wide bands leave some pollution variation inside, which is why cadmium does not drop to 0 at width 20.)
 - Cross-check, partial correlation (removing the linear effect of pollution): benzene r = 0.755 (p ≈ 1e-185); cadmium r = 0.013 (p = 0.69).
-![within bands](chemicals_within_bands.png)
+![within bands](PW3/chemicals_within_bands.png)
 
 - **Conclusion: benzene is the real cause; cadmium only looked guilty** because it tracks the polluted area. The cadmium–malignancy link vanishes once pollution is held fixed (so it was never causal), whereas the benzene link survives.
 - Caveat: this is still observational data. Controlling for one measured confounder supports but does not prove causation; only a randomised experiment would. Also, malignancy is capped at 100 (5.5% of rows), which slightly compresses correlations.
 
-### Bonus — entropy of a categorical column
-H = −Σ p log₂ p. `target`: p = (0.541, 0.459), H = 0.995 bits (max 1 bit) → almost perfectly balanced, as hard to guess as a coin flip. `sex`: p = (0.68, 0.32), H = 0.905 bits → somewhat lopsided, guessing "male" is right 68% of the time.nces on which evidence you trusted and why)
-# PW4 — Machine Learning: supervised and unsupervised
-
-Reproduce everything with one command: `snakemake --cores 1`
-
-Files: `fetch_concrete.py`, `sessionA.py`, `sessionB.py`, `Snakefile`, `data/`, `results/`.
+#### Bonus — entropy of a categorical column
+H = −Σ p log₂ p. `target`: p = (0.541, 0.459), H = 0.995 bits (max 1 bit) → almost perfectly balanced, as hard to guess as a coin flip. `sex`: p = (0.68, 0.32), H = 0.905 bits → somewhat lopsided, guessing "male" is right 68% of the time.
 
 ---
 
-# Session A — Concrete strength (supervised learning)
+## PW4 --- Machine Learning: supervised and unsupervised
+
+Reproduce everything with one command, run inside `PW4/`: `snakemake --cores 1`
+
+Files: `fetch_concrete.py`, `sessionA.py`, `sessionB.py`, `Snakefile`, `data/`, `PW4/results/`.
+
+---
+
+### Session A — Concrete strength (supervised learning)
 
 **Data.** Yeh, I-C. (1998), *Modeling of strength of high-performance concrete using artificial neural networks*,
 Cement and Concrete Research 28(12). UCI Machine Learning Repository, "Concrete Compressive Strength" (id 165).
 1030 laboratory tests, 8 inputs, 1 target, no missing values.
 
-## A1. Variables and units
+#### A1. Variables and units
 
 | name in code | meaning | unit |
 |---|---|---|
@@ -166,18 +195,18 @@ Cement and Concrete Research 28(12). UCI Machine Learning Repository, "Concrete 
 
 The column order of my new names matches the order of `concrete.variables`.
 
-## A2. Cleaning decisions
+#### A2. Cleaning decisions
 
 - 25 duplicate rows and 0 missing values. After `drop_duplicates()` there are **1005** rows (from 1030).
 - **Why a repeated row is a problem:** if the same row lands in both the training and the test part, the model is scored on an example it has already seen. The test score is then too optimistic, because the test set is no longer new, unseen data. Removing duplicates before the split prevents this.
 - **Scales:** `coarse_agg` (mean ≈ 974), `fine_agg` (≈ 773), `cement` (≈ 279) and `water` (≈ 182) have large numerical values, while `superplastic` (0–32, SD ≈ 6) is small. `age` is strongly skewed (median 28 days, maximum 365). Scaling is therefore needed for KNN (distances), for polynomial features (e.g. `coarse_agg³` ≈ 10⁹), and for comparing coefficients.
-- **Plots** (`results/A2_strength_vs_cement_age.png`): strength increases with cement on average, but the scatter is very large (at about 300 kg/m³ it ranges from ≈ 8 to ≈ 80 MPa), so cement alone does not determine strength. With age, strength rises quickly during the first ≈ 28 days and then flattens; the relationship is curved, not linear.
+- **Plots** (`PW4/results/A2_strength_vs_cement_age.png`): strength increases with cement on average, but the scatter is very large (at about 300 kg/m³ it ranges from ≈ 8 to ≈ 80 MPa), so cement alone does not determine strength. With age, strength rises quickly during the first ≈ 28 days and then flattens; the relationship is curved, not linear.
 
-## A3. Split
+#### A3. Split
 
 80/20, `random_state=42`: **804** training rows, **201** test rows. Every model and scaler is fitted on the training part only.
 
-## A4. Linear regression
+#### A4. Linear regression
 
 Fitted equation (coefficients in MPa per kg/m³, `age` in MPa per day):
 
@@ -192,9 +221,9 @@ strength [MPa] = -23.39 + 0.1167·cement + 0.0981·slag + 0.0846·ash - 0.1314·
 
 Train and test errors are close, so there is no overfitting, but R² ≈ 0.6 means the model explains only about 60 % of the variation: it **underfits** (the test RMSE of 11 MPa is large compared with the SD of strength, 16.3 MPa). The signs are physically sensible (more water lowers strength, more cement raises it).
 
-**Residuals vs age** (`results/A4_residuals_vs_age.png`, logarithmic axis): the residuals (true − predicted) are not a random cloud around zero. They are negative for young concrete (1–7 days, down to about −27 MPa), mostly positive for 56–100 days (up to about +24 MPa) and negative again at 180–365 days. The linear model therefore over-predicts the strength of young and very old concrete and under-predicts that of middle-aged concrete. A systematic pattern in the residuals means the model is missing structure: the true dependence on age is curved (fast rise, then flattening), which a straight line cannot represent, so the error is not pure noise. This is also why a polynomial model does much better (A5).
+**Residuals vs age** (`PW4/results/A4_residuals_vs_age.png`, logarithmic axis): the residuals (true − predicted) are not a random cloud around zero. They are negative for young concrete (1–7 days, down to about −27 MPa), mostly positive for 56–100 days (up to about +24 MPa) and negative again at 180–365 days. The linear model therefore over-predicts the strength of young and very old concrete and under-predicts that of middle-aged concrete. A systematic pattern in the residuals means the model is missing structure: the true dependence on age is curved (fast rise, then flattening), which a straight line cannot represent, so the error is not pure noise. This is also why a polynomial model does much better (A5).
 
-## A5. Polynomial regression
+#### A5. Polynomial regression
 
 | degree | p | train RMSE | test RMSE | train R² | train adj. R² | test R² |
 |---|---|---|---|---|---|---|
@@ -207,11 +236,11 @@ Train and test errors are close, so there is no overfitting, but R² ≈ 0.6 mea
 - **Degree 4:** it has p = 494 features for only 804 training rows, so the model has almost as many parameters as examples and memorises the training noise. Train RMSE drops to 2.33 but test RMSE explodes to 39.4 and test R² is −4.2, worse than always predicting the mean (overfitting, high variance).
 - **Adjusted R² does not protect against this:** at degree 4 it is still 0.945, higher than at degree 3. It only penalises the number of features mildly and it is computed on the training data. Only held-out data reveals overfitting.
 
-## A6. Classification (strength ≥ 40 MPa)
+#### A6. Classification (strength ≥ 40 MPa)
 
 Class 1 ("reaches 40 MPa") is 35.8 % of the rows; `stratify` keeps this proportion in both parts. `strength` is never used as an input.
 
-### KNN (scaler + `KNeighborsClassifier`)
+##### KNN (scaler + `KNeighborsClassifier`)
 
 | K | 1 | 3 | 5 | 7 | 15 | 25 | 51 | 101 |
 |---|---|---|---|---|---|---|---|---|
@@ -229,7 +258,7 @@ At K = 1 each point is its own neighbour, so training accuracy is almost perfect
 
 The difference between scaled and unscaled (0.005 on average) is much smaller than the spread between splits (≈ 0.02), so it is **not meaningful**. The same holds for K = 7 versus K = 15 (about 1 point). Here the unscaled distance is dominated by `cement`, `age` and the aggregates, and cement and age are in fact the most informative inputs, which is why not scaling hurts little. I still keep the scaler, because KNN compares raw distances and in general a variable measured in large numbers would dominate.
 
-### Decision tree (`criterion="entropy"`)
+##### Decision tree (`criterion="entropy"`)
 
 | max_depth | 1 | 2 | 3 | 4 | 5 | 6 | 8 | None |
 |---|---|---|---|---|---|---|---|---|
@@ -261,7 +290,7 @@ Top two levels of the tree:
 
 **Root question: "is age ≤ 42 days?"** This makes physical sense: concrete gains strength by hydration over the first weeks (see A2). Young concrete with little cement or a lot of water is weak (water/cement ratio), and superplasticizer lets one reduce water, which raises strength.
 
-## A7. Metrics (test set, positive = reaches 40 MPa; 72 positives, 129 negatives)
+#### A7. Metrics (test set, positive = reaches 40 MPa; 72 positives, 129 negatives)
 
 | model | TP | FP | FN | TN | accuracy | precision | recall | F1 |
 |---|---|---|---|---|---|---|---|---|
@@ -284,7 +313,7 @@ Thresholds for KNN K = 7:
 
 With K = 7 the probabilities are multiples of 1/7, so 0.7 means "at least 5 of 7 neighbours" and 0.9 means "all 7". Raising the threshold raises precision and lowers recall. **Chosen threshold: 0.9** because a false positive is the dangerous error: only 1 weak mix is declared strong (precision 0.947). The price is a recall of 0.25: 54 of the 72 good mixes are rejected (F1 falls to 0.396). A threshold of 0.7 would cost recall without improving precision.
 
-## A8. Which ingredients matter?
+#### A8. Which ingredients matter?
 
 | feature | raw coef | standardised coef (MPa/SD) | tree importance | permutation KNN | permutation tree |
 |---|---|---|---|---|---|
@@ -297,7 +326,7 @@ With K = 7 the probabilities are multiples of 1/7, so 0.7 means "at least 5 of 7
 | fine_agg | 0.0206 | 1.67 | 0.0905 | 0.0808 | 0.0720 |
 | age | 0.1106 | 6.89 | 0.3126 | 0.1757 | 0.1648 |
 
-Figure: `results/A8_importance.png` (standardised coefficients, tree importance, KNN permutation importance).
+Figure: `PW4/results/A8_importance.png` (standardised coefficients, tree importance, KNN permutation importance).
 
 - **Raw versus standardised coefficients.** The raw coefficients are in different units (MPa per kg/m³ versus MPa per day), so their sizes cannot be compared: `superplastic` has the largest raw coefficient (0.33) but a small effect over its real range (SD ≈ 6 kg/m³), while `cement` and `slag`, whose SD is about 100 kg/m³, have small raw coefficients but large effects. After standardisation the ranking is cement, slag, age, ash, water, superplastic, fine_agg, coarse_agg.
 - **Agreement.** `cement` and `age` are in the top three for all methods (the tree and KNN permutation put `age` first, then `cement`). The methods disagree on the others: `superplastic` matters a lot for the tree but little for the linear model and KNN, and `slag` is large only in the linear model. (The coefficients come from the regression on strength, the others from the classification of ≥ 40 MPa.)
@@ -306,42 +335,97 @@ Figure: `results/A8_importance.png` (standardised coefficients, tree importance,
 
 (The optional bonus with `log(age)` and water/binder was not done.)
 
+#### Figures (Session A)
+
+![A2 strength vs cement and age](PW4/results/A2_strength_vs_cement_age.png)
+![A4 residuals vs age](PW4/results/A4_residuals_vs_age.png)
+![A6 KNN sweep](PW4/results/A6_knn_sweep.png)
+![A6 tree sweep](PW4/results/A6_tree_sweep.png)
+![A8 importance](PW4/results/A8_importance.png)
+
 ---
 
-## Session B: Wine PCA and K-Means
+### Session B --- Wine PCA and K-Means
 
-### B1. Data
-I loaded the wine data with `sklearn.datasets.load_wine`. It has 178 samples, 13 chemical measurements and 3 grape cultivars (class sizes 59 / 71 / 48). I kept the cultivar labels aside and did not give them to PCA or K-Means. I used them only at the end (B6) to check the clusters.
+#### B1. Data
+The data is the UCI Wine dataset, loaded with `sklearn.datasets.load_wine`: a chemical analysis of 178 wines grown in one region of Italy from three cultivars (class sizes 59 / 71 / 48), with 13 measurements per wine. I kept the cultivar labels aside and used them only in B6. The largest numerical ranges and standard deviations belong to proline (278-1680, SD about 315) and magnesium (SD about 14); the smallest to nonflavanoid phenols (SD about 0.12), hue (about 0.23) and ash (about 0.27).
 
-### B2. PCA on raw data
-On the raw features, PC1 explains 99.81% of the variance and the loading of proline on PC1 is 0.9998. So PC1 is basically just the proline column. This happens because proline is measured in hundreds or thousands, while most other features are between 0 and 10. PCA looks for directions of largest variance, so the feature with the biggest numbers wins and the other 12 features are almost ignored. This PCA is not showing chemistry, it is showing units.
+#### B2. PCA on the raw data
+PC1 explains 99.81% of the variance and the loading of proline on PC1 is 0.9998, so PC1 is basically the proline column. PCA looks for the direction of largest variance and does not rescale; proline is measured in hundreds and thousands while most other measurements are between 0 and 10, so it wins and the other 12 measurements are almost ignored. I would not accept this PC1 as "the main chemical difference between the wines": it shows the units, not the chemistry.
 
-### B3. PCA on scaled data
-After `StandardScaler`, every feature has mean 0 and variance 1, so no feature dominates. The variance is now spread over several components: 8 components are needed to reach 90%, and PC1 + PC2 together keep 55.4%. In the PC1–PC2 scatter plot, coloured by cultivar, I can see three groups arranged in a U/V shape, mostly separated from each other. This shows that the cultivars differ in a combination of many features, not in one. Because only 55.4% is kept, a 2D plot is a useful picture but loses almost half of the information.
+#### B3. PCA on the scaled data
+After `StandardScaler` every measurement has mean 0 and SD 1. The variance is spread over many components: PC1 36.2%, PC2 19.2%, cumulative 55.4% for the first two, and 8 components are needed to keep 90%.
 
-### B4. K-Means and choice of k
-For k = 3 with `n_init=1`, different random seeds gave inertias between 1277.9 and 1282.5. This means a single start can end in slightly different local minimum, so I use `n_init=10` and keep the best run. For the elbow plot, inertia for k = 1, 2, 3, 4 was 2314, 1659, 1278, 1181. The big drops are up to k = 3, after that the curve becomes flatter, so I chose k = 3. The elbow is not very sharp, so I also used the fact that the data has 3 cultivars as a sanity check, but the elbow alone is only a hint.
+![scree plot](PW4/results/B3_scree.png)
 
-### B5. Cluster centres
-I converted the centres back to the original units with `scaler.inverse_transform`, because centres in standardised units are hard to read. The cluster sizes are 65 / 51 / 62, which is close to the true class sizes (59 / 71 / 48).
+Loadings (sorted by PC1; the sign of a component is arbitrary):
 
-### B6. Agreement with the real cultivars
-I compared clusters and cultivars with a cross-tabulation and computed agreement (best matching of clusters to labels):
+| measurement | PC1 | PC2 |
+|---|---|---|
+| nonflavanoid_phenols | -0.30 | 0.03 |
+| malic_acid | -0.25 | 0.22 |
+| alcalinity_of_ash | -0.24 | -0.01 |
+| color_intensity | -0.09 | 0.53 |
+| ash | 0.00 | 0.32 |
+| magnesium | 0.14 | 0.30 |
+| alcohol | 0.14 | 0.48 |
+| proline | 0.29 | 0.36 |
+| hue | 0.30 | -0.28 |
+| proanthocyanins | 0.31 | 0.04 |
+| od280/od315 | 0.38 | -0.16 |
+| total_phenols | 0.39 | 0.07 |
+| flavanoids | 0.42 | 0.00 |
 
-| Version | Agreement |
+- **PC1:** wines high in flavanoids, total phenols, OD280/OD315, proanthocyanins, hue and proline are pushed to the positive side; wines high in nonflavanoid phenols, malic acid and alcalinity of ash to the negative side. So PC1 contrasts phenol-rich wines with acidic wines rich in nonflavanoid phenols.
+- **PC2:** colour intensity, alcohol, proline, ash and magnesium push to the positive side, hue (and a little OD280) to the negative side: strong, dark, alcoholic wines against lighter-hued ones.
+
+In the PC1-PC2 scatter (one colour) I see 3 groups by eye, arranged in a U/V shape. The two components keep only 55.4%, so the picture is useful but loses almost half of the information.
+
+![PC1-PC2 scatter](PW4/results/B3_pc1_pc2.png)
+
+#### B4. K-Means and choice of k
+- **(a)** For k = 3 and `n_init=1`, random_state 0-7 gave inertias between 1277.9 and 1282.5. The values differ because a single run starts from random centres and can end in a different local minimum. `n_init=10` repeats the whole run from 10 starts and keeps the lowest inertia.
+- **(b)** With `n_init=10`, the inertia for k = 1, 2, 3, 4 is 2314, 1659, 1278, 1181 (and lower after that). The big drops stop at k = 3, so the elbow is at **k = 3**. The elbow is not very sharp, so I also note that it agrees with the 3 cultivars.
+- **Why not simply minimise inertia?** Inertia always decreases when k grows and is 0 at k = 178 (every wine its own cluster), so minimising it would choose the largest k and say nothing about the structure.
+
+![elbow](PW4/results/B4_elbow.png)
+
+#### B5. What are the clusters?
+Cluster sizes: 65 / 51 / 62. Centres in real units (`scaler.inverse_transform`), main measurements only:
+
+| cluster | alcohol | malic_acid | flavanoids | color_intensity | hue | proline |
+|---|---|---|---|---|---|---|
+| 0 (65 wines) | 12.25 | 1.90 | 2.05 | 2.97 | 1.06 | 510 |
+| 1 (51 wines) | 13.13 | 3.31 | 0.82 | 7.23 | 0.69 | 619 |
+| 2 (62 wines) | 13.68 | 2.00 | 3.00 | 5.45 | 1.07 | 1100 |
+
+- Cluster 0: light wines with low alcohol, pale colour and low proline.
+- Cluster 1: dark, acidic wines (high malic acid, high colour intensity, low hue) that are poor in flavanoids and phenols.
+- Cluster 2: rich, strong wines with the highest alcohol, proline, flavanoids and phenols.
+
+![clusters on PC1-PC2](PW4/results/B5_clusters.png)
+
+#### B6. The reveal
+Crosstab (rows = true cultivar, columns = cluster): cultivar 0 -> [0, 0, 59]; cultivar 1 -> [65, 3, 3]; cultivar 2 -> [0, 48, 0]. Agreement = (65 + 48 + 59) / 178 = 172 / 178.
+
+| version of K-Means (k = 3) | agreement |
 |---|---|
-| K-Means on scaled data | 0.966 |
-| K-Means on raw data | 0.702 |
-| K-Means on first 2 PCs (scaled) | 0.966 |
+| scaled data | 0.966 |
+| raw data | 0.702 |
+| first 2 PCs of the scaled data | 0.966 |
 
-Scaling matters a lot: K-Means uses Euclidean distance, so on raw data proline dominates the distance, exactly like in PCA, and agreement falls from 0.966 to 0.702. Using only the first 2 PCs gives the same 0.966, so these two components keep what is needed to separate the groups, even though they keep only 55.4% of the variance. Agreement is not accuracy of a trained model, because K-Means never saw the labels.
+- **Raw 0.702:** on raw data the Euclidean distance is dominated by proline (as PC1 was in B2), so the clusters follow proline and not the other chemistry.
+- **Scaled 0.966:** every measurement counts equally, so the clusters follow the real chemical differences.
+- **First 2 PCs 0.966:** PC1 and PC2 keep only 55.4% of the variance but still contain what separates the groups.
+- **What it says about the grapes:** K-Means never saw the cultivars, yet recovers them for 172 of 178 wines. So the three varieties differ clearly and systematically in their chemistry (phenols, alcohol, proline, colour). The 6 errors are cultivar-1 wines lying between groups.
 
-**Bonus.** A supervised KNN gave 0.933 test accuracy with all 13 features and also 0.933 with only 2 PCs. So the 2D representation loses nothing useful here. K-Means without labels (0.966 agreement) is on a different quantity, so I do not say it "beats" KNN, the numbers are not directly comparable.
+#### Bonus: what do labels buy you?
+Supervised KNN (test_size 0.25, random_state 42): test accuracy 0.933 with all 13 features and 0.933 with 2 PCs. This comparison with the agreement of 0.966 is not completely fair: the supervised model sees the labels and is scored on 45 held-out wines (0.933 = 42/45, so one wine is worth about 2.2 points), while the agreement is computed in-sample on all 178 wines and its cluster-to-cultivar matching is chosen after looking at the labels. Different data, different metric, different information.
 
-### B7. Snakemake
+#### B7. Snakemake
 1. `snakemake -n` after deleting `data/` and `results/` showed 4 jobs (`fetch`, `session_a`, `session_b`, `all`), all with reason "Missing output files".
-2. `snakemake --cores 1` ran all 4 jobs and finished 4 of 4 (100%).
+2. `snakemake --cores 1` ran all 4 jobs (4 of 4, 100%).
 3. Running it again printed "Nothing to be done (all requested files are present and up to date)", because every output is newer than its inputs.
-4. After changing `K_CHOSEN` from 7 to 15 in `sessionA.py`, only 2 jobs ran: `session_a` (reason: *Updated input files: sessionA.py*) and `all` (its input `results/A_metrics.csv` changed). `session_b` did not rerun because `sessionB.py` and its output did not change. `fetch` did not rerun because it has no inputs and `data/concrete.csv` already exists, so there was no reason to download again. Then I set K back to 7 and reran, so the results match this README.
+4. After changing `K_CHOSEN` from 7 to 15 in `sessionA.py`, only 2 jobs ran: `session_a` (reason: *Updated input files: sessionA.py*) and `all` (its input `results/A_metrics.csv` changed). `session_b` did not rerun because `sessionB.py` and its output did not change. `fetch` did not rerun because it has no inputs and `data/concrete.csv` already exists, so there was no reason to download it again. I then set K back to 7 and reran, so the results match this README.
 
-Snakemake decides what to rerun by comparing file timestamps of outputs and inputs, so it redoes only what is affected by a change. This is what makes the pipeline reproducible and saves time.
+Snakemake compares file timestamps of outputs and inputs, so it redoes only what a change affects. The one command that reproduces all of PW4 is `snakemake --cores 1` (run in `PW4/`).

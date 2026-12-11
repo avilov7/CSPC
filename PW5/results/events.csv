@@ -1,0 +1,3 @@
+record,tP_s,tS_s,R_km,origin_s,PGV_cm_s,M
+seismogram_A.csv,108.42,144.08,306.1274,59.0446,1.5105,6.6637
+seismogram_B.csv,84.25,102.43,156.0683,59.0777,0.5711,5.3637

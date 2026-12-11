@@ -429,3 +429,93 @@ Supervised KNN (test_size 0.25, random_state 42): test accuracy 0.933 with all 1
 4. After changing `K_CHOSEN` from 7 to 15 in `sessionA.py`, only 2 jobs ran: `session_a` (reason: *Updated input files: sessionA.py*) and `all` (its input `results/A_metrics.csv` changed). `session_b` did not rerun because `sessionB.py` and its output did not change. `fetch` did not rerun because it has no inputs and `data/concrete.csv` already exists, so there was no reason to download it again. I then set K back to 7 and reran, so the results match this README.
 
 Snakemake compares file timestamps of outputs and inputs, so it redoes only what a change affects. The one command that reproduces all of PW4 is `snakemake --cores 1` (run in `PW4/`).
+
+---
+
+## PW5 --- Signal Processing: Where Was the Earthquake, and How Strong?
+
+Reproduce the figures with `cd PW5 && python explore.py` (seismogram A, steps 1-8) and the results table for both earthquakes with one command: `cd PW5 && snakemake --cores 1`.
+Files: `explore.py`, `analyse.py`, `report.py`, `Snakefile`, `data/`, `figures/`, `results/`.
+The record has three channels (Z vertical, N north-south, E east-west) of ground velocity in m/s, sampled at 100 Hz for 300 s (30000 samples). P-waves travel at 6.2 km/s and S-waves at 3.6 km/s.
+
+### 1. The record
+![three channels](PW5/figures/fig1_channels.png)
+
+The first, weaker shaking starts at about 108 s and is clearest on Z. The later, stronger shaking starts at about 144 s and is largest on the horizontal channels N and E (up to about 14-15 mm/s, against 5.7 mm/s on Z). In the first 60 s the station is not completely still:
+
+![first 60 s](PW5/figures/fig1_zoom60.png)
+
+there are slow waves of about 0.005 mm/s (std 0.0022 mm/s), thousands of times smaller than the earthquake, and they look the same on all three channels. They are the background noise that step 2 explains.
+
+### 2. The spectrum
+![fft against index and against frequency](PW5/figures/fig2a_fft_index_vs_freq.png)
+
+Against the array index the spectrum has no physical meaning: it just looks like two peaks at the two ends. `fftfreq` gives the frequency in Hz of every element: the first half goes from 0 to +50 Hz (half of the sampling rate) and the second half from -50 Hz to 0. The spectrum is mirrored around 0 Hz because the signal is real: the amplitude at -f is the same as at +f, so the negative half contains no new information.
+
+![spectra of quiet part and whole record](PW5/figures/fig2b_spectra.png)
+
+The quiet part (first 60 s) is strongest at about 0.1-0.3 Hz (peak at 0.15 Hz): this is the microseism from ocean waves. Above about 0.7 Hz it is a flat floor of about 1e-8 m/s. The earthquake raises the spectrum most in the band 0.5-10 Hz:
+
+| band (Hz) | quiet | whole record | whole / quiet |
+|---|---|---|---|
+| 0.02-0.5 | 4.5e-07 | 4.7e-05 | 103 |
+| 0.5-10 | 8.4e-09 | 7.1e-06 | 848 |
+| 10-25 | 6.9e-09 | 1.2e-06 | 167 |
+| 25-50 | 6.9e-09 | 2.2e-07 | 32 |
+
+### 3. Inverse transform and band-pass filter
+`np.allclose(np.fft.ifft(np.fft.fft(Z)).real, Z)` is `True`. Filtering in the frequency domain relies on this: I delete some frequencies and then go back to time; if going forth and back changed the signal, the result would be damaged by the transform itself and not only by the frequencies I removed.
+
+I used a band-pass from a = 0.5 Hz to b = 10 Hz. a = 0.5 Hz removes the microseism, which lies below about 0.4 Hz in the quiet spectrum; b = 10 Hz keeps the band where the earthquake is far above the noise and removes the high frequencies where the earthquake spectrum falls toward the noise floor.
+
+![raw and filtered](PW5/figures/fig3b_filtered.png)
+
+![what was removed](PW5/figures/fig3c_removed.png)
+
+What was removed (Z minus the filtered Z): in the quiet part, the slow microseism waves and fast noise; around 108-125 s, fast shaking, which is the part of the P-wave above 10 Hz; around 145-170 s, large slow swings, which are the part of the S and surface waves below 0.5 Hz. So the filter also removes a part of the real earthquake: the maximum of |Z| falls from 5.69 to 3.45 mm/s. One side effect: in the first 60 s the filtered Z has a larger std (0.0048 mm/s) than the raw Z (0.0022 mm/s). The hard cut at 0.5 Hz is not causal, so low-frequency energy of the earthquake is smeared into the time before it starts (ringing, up to 0.026 mm/s before 100 s). The lecture mentions this and proposes a smooth filter (`butter` + `filtfilt`). It does not affect my P pick, because the threshold (0.093 mm/s) is well above the ringing.
+
+### 4. Envelopes
+![envelopes, 0.5 s window](PW5/figures/fig4_envelopes.png)
+
+The envelope is the moving average of the absolute value (0.5 s window): the maximum is 1.856 mm/s for Z and 8.050 mm/s for the horizontal motion.
+
+![three window lengths](PW5/figures/fig4_windows.png)
+
+With a window of 0.05 s the envelope follows every single wiggle: it is very jagged, with hundreds of small peaks, so a threshold or a peak finder can be triggered by one random spike. With 5 s it is very smooth but blurred: the envelope starts to rise about 2 s before the real onset (already at about 106 s for P), the maximum is lower (1.15 mm/s) and the P and S bumps begin to merge, so the arrival time would be too early. 0.5 s is a compromise.
+
+### 5. Arrival times
+tP is the first time the Z envelope exceeds 5% of its maximum (level 0.093 mm/s) and tS the first time after tP + 2 s that the horizontal envelope exceeds 10% of its maximum (level 0.805 mm/s):
+
+![arrival times](PW5/figures/fig5_arrivals.png)
+
+tP = 108.42 s and tS = 144.08 s. `find_peaks` on the horizontal envelope puts the maximum at 152.03 s, which is 7.95 s after tS. An arrival is the moment the shaking starts, not when it is largest. S-wave shaking grows for several seconds, so using the maximum would make tS - tP about 8 s too long and the distance far too large (every second of error in tS is about 8.6 km, so about 68 km here).
+
+### 6. Distance
+R = (tS - tP) / (1/vS - 1/vP) = 35.66 s x 8.585 km/s = **306.1 km**. If tS is uncertain by 1 s, R changes by 8.6 km (2.8%). The origin time is tP - R/vP = **59.04 s** (the same from S).
+
+### 7. Spectrogram
+![spectrogram of Z](PW5/figures/fig7_spectrogram.png)
+
+The P-wave (from 108 s) spreads over the whole 0-10 Hz range and has the highest frequencies. The S-wave (from 144 s) is stronger and concentrated at lower frequencies, mostly 0-3 Hz. The later surface waves (after about 170 s) keep only the lowest frequencies, below about 1 Hz. The spectrogram shows when each frequency is present, which the single spectrum of step 2 cannot show: that spectrum contains the same frequencies but loses their order in time.
+
+### 8. Magnitude
+PGV = max of sqrt(N^2 + E^2) of the raw record = **1.5105 cm/s**, and M = (log10 PGV + log10 R + 1.0) / 0.55 = **6.66**.
+`log10 R` is in the formula because ground motion becomes smaller with distance. Without it the same earthquake would get a different magnitude depending on where the station is: in my check, PGV half as large (twice the distance) gives M = 1.60 instead of 2.14 without the R term (and both far too small), while with the R term the estimate stays 6.66 at both distances. From the formula, log10 PGV = 0.55 M - 1 - log10 R, so for one magnitude unit more at the same distance PGV is 10^0.55, about 3.5 times larger (the text says "about 10 times", which is the rule of thumb for the classical scale; with this formula it is 3.5).
+
+### 9. The whole system
+`analyse(csv_file)` (steps 3-8) is the same function for both records:
+
+| record | tP (s) | tS (s) | R (km) | origin (s) | PGV (cm/s) | M |
+|---|---|---|---|---|---|---|
+| A | 108.42 | 144.08 | 306.1 | 59.04 | 1.510 | 6.66 |
+| B | 84.25 | 102.43 | 156.1 | 59.08 | 0.571 | 5.36 |
+
+Earthquake B was closer (156 km against 306 km, shorter S-P gap) and earthquake A was stronger (M 6.66 against 5.36). A has the larger PGV even though it was farther away, and the distance term in the magnitude formula makes the difference even bigger.
+
+### 10. Snakemake
+Rules: `analyse` (both data files and `analyse.py` -> `results/events.csv`), `report` (`results/events.csv` and `report.py` -> `results/report.txt`) and `all`.
+- **(a)** After deleting `results/` the dry run showed 3 jobs (reason: missing output files) and `snakemake --cores 1` ran `analyse`, `report` and `all`.
+- **(b)** The second run printed "Nothing to be done (all requested files are present and up to date)", because every output is newer than its inputs.
+- **(c)** After changing only the wording in `report.py`, only `report` and `all` ran (reason: *Updated input files: report.py*). `analyse` did not rerun, because none of its inputs changed.
+- **(d)** After changing the cut-off b in `analyse.py` (10 to 8 Hz), `analyse`, `report` and `all` all ran: `analyse` because `analyse.py` is its input, and `report` because its input `results/events.csv` was rebuilt. The numbers changed a little (for example R of A from 306.1 to 306.6 km), so the result is not sensitive to this cut-off. After that I put b back to 10 Hz and reran, so the table above matches the files.
+- The difference between (c) and (d) is what I want from a pipeline: a change that cannot affect the numbers (wording) rebuilds only the last step, and a change in the analysis rebuilds everything that depends on it, so I never redo work needlessly and never keep an old, out-of-date result.

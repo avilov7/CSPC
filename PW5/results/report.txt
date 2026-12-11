@@ -1,0 +1,4 @@
+Record seismogram_A.csv: P arrived at 108.42 s and S at 144.08 s, so the earthquake was 306.1 km away and happened at about 59.0 s. Peak ground velocity 1.510 cm/s, magnitude 6.66.
+Record seismogram_B.csv: P arrived at 84.25 s and S at 102.43 s, so the earthquake was 156.1 km away and happened at about 59.1 s. Peak ground velocity 0.571 cm/s, magnitude 5.36.
+
+The closer earthquake is in seismogram_B.csv; the stronger one is in seismogram_A.csv.
